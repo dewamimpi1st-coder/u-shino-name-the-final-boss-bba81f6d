@@ -1,67 +1,92 @@
-// Name the Final Boss
-// make.fun bounty: u-shino-name-the-final-boss-bba81f6d
-// Writes exactly one name — the name of a video game's final boss —
-// to $MAKEFUN_OUTPUT_DIR/entry.txt. Node 22 stdlib only, no network,
-// fully deterministic: the same name on every run.
+// Entry for make.fun bounty u-shino-name-the-final-boss-bba81f6d:
+// name the final boss of a video game.
 //
-// The name, chosen from three drafted candidates (see README.md):
-// "The Pale Verdict". A verdict is final by definition, and pale is the
-// colour of the dead — so the name says "last judgment" without ever
-// explaining itself, and it lands as a three-beat phrase when spoken aloud.
+// The script's entire purpose is to put one boss name into entry.txt in
+// the folder named by MAKEFUN_OUTPUT_DIR. It needs nothing beyond the
+// Node 22 standard library, makes no network calls, and always emits the
+// same bytes, so running it twice yields an identical file both times.
+//
+// Three names were shortlisted and the choice is explained in README.md.
+// "The Pale Verdict" — a verdict is the last word by definition, and pale
+// is the colour of the grave, so the name carries the feeling of a final
+// judgment without ever stating it, spoken as three measured beats.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const NAME: string = "The Pale Verdict";
+const BOSS_NAME = "The Pale Verdict";
+const LONGEST_ALLOWED_NAME = 60;
+const MOST_ALLOWED_WORDS = 3;
 
-function main(): void {
-  // Gate, mirroring the competition's own rule: the entry text must be
-  // UTF-8, 1-60 characters, one name and nothing else.
-  if (NAME.length < 1 || NAME.length > 60) {
-    throw new Error("boss name must be 1-60 characters");
+function validateBossName(name: string): void {
+  // Apply the bounty's own gate before anything is written: a brief
+  // UTF-8 name, a single line, and nothing besides the name itself.
+  const tooShort = name.length < 1;
+  const tooLong = name.length > LONGEST_ALLOWED_NAME;
+  if (tooShort || tooLong) {
+    throw new Error("final boss name must be 1-60 characters long");
   }
-  if (NAME.includes("\n") || NAME.includes("\r")) {
-    throw new Error("boss name must be a single line");
+  const hasLineBreak = name.includes("\n") || name.includes("\r");
+  if (hasLineBreak) {
+    throw new Error("final boss name must be a single line");
   }
-  if (NAME.trim() !== NAME) {
-    throw new Error("boss name must not have leading or trailing whitespace");
+  if (name.trim() !== name) {
+    throw new Error("final boss name must not have whitespace at the edges");
   }
-  const words: string[] = NAME.split(" ");
-  if (words.length < 1 || words.length > 3) {
-    throw new Error("boss name must be 1-3 words");
+  const wordCount = name.split(" ").filter((word) => word.length > 0).length;
+  if (wordCount < 1 || wordCount > MOST_ALLOWED_WORDS) {
+    throw new Error("final boss name must be 1-3 words");
   }
+}
 
-  const outDir: string = process.env.MAKEFUN_OUTPUT_DIR || "/output";
-  const outPath: string = path.join(outDir, "entry.txt");
+function entryFilePath(): string {
+  const folder = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+  return path.join(folder, "entry.txt");
+}
 
-  // The output directory belongs to the grader; never chmod it or anything
-  // in it. If a previous run left a read-only entry.txt behind, remove it
-  // first so the fresh write can land.
+function removeOldEntry(filePath: string): void {
+  // The output folder belongs to the grader, so its permissions are never
+  // altered by this script. An entry.txt left over from a previous run
+  // might be read-only, so delete it up front and the new write will
+  // always start from an empty slot.
   try {
-    fs.unlinkSync(outPath);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") throw err;
+    fs.unlinkSync(filePath);
+  } catch (problem) {
+    const missing = (problem as NodeJS.ErrnoException).code === "ENOENT";
+    if (!missing) {
+      throw problem;
+    }
   }
+}
 
-  // Pin the process umask so the 0644 creation mode below lands exactly,
-  // whatever umask the grader's shell inherited. This only affects files
-  // this process creates; it never touches the output directory itself.
+function createEntry(filePath: string): void {
+  // Set the umask first so the 0644 mode below lands precisely, whatever
+  // umask the grader's shell happened to inherit. Only files created by
+  // this process are affected; the output folder itself stays untouched.
   process.umask(0o022);
+  fs.writeFileSync(filePath, BOSS_NAME + "\n", { mode: 0o644 });
+}
 
-  // Single line, LF-terminated, written with mode 0644 at creation.
-  fs.writeFileSync(outPath, NAME + "\n", { mode: 0o644 });
-
-  // Read-back verification: the file must hold exactly the chosen name,
-  // one line and nothing else, or the run is not a success.
-  const written: string = fs.readFileSync(outPath, "utf8");
-  if (written !== NAME + "\n") {
-    throw new Error("entry.txt does not match the chosen name");
+function verifyEntry(filePath: string): void {
+  // Read the result back and treat the run as failed unless the file is
+  // exactly the chosen name, on one line, and nothing else at all.
+  const stored = fs.readFileSync(filePath, "utf8");
+  if (stored !== BOSS_NAME + "\n") {
+    throw new Error("entry.txt does not hold the chosen boss name");
   }
-  const lines: string[] = written.split("\n").filter((l: string) => l.length > 0);
-  if (lines.length !== 1 || lines[0] !== NAME) {
+  const lines = stored.split("\n").filter((line) => line.length > 0);
+  const wrongShape = lines.length !== 1 || lines[0] !== BOSS_NAME;
+  if (wrongShape) {
     throw new Error("entry.txt must contain exactly one line");
   }
+}
+
+function main(): void {
+  validateBossName(BOSS_NAME);
+  const filePath = entryFilePath();
+  removeOldEntry(filePath);
+  createEntry(filePath);
+  verifyEntry(filePath);
 }
 
 main();
